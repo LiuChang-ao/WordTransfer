@@ -9,8 +9,6 @@ build/
 *.egg-info/
 
 /input/*
-!/input/.gitkeep
 /output/*
-!/output/.gitkeep
 /test_output/*
 !/test_output/.gitkeep
