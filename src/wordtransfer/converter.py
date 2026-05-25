@@ -4,8 +4,10 @@ from dataclasses import dataclass
 from pathlib import Path
 import re
 from typing import Literal
+from zipfile import BadZipFile
 
 from docx import Document
+from docx.opc.exceptions import PackageNotFoundError
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 
@@ -25,6 +27,10 @@ class MarkdownBlock:
     is_list_item: bool = False
 
 
+class DocxConversionError(Exception):
+    """Raised when a DOCX file cannot be opened as a valid Word package."""
+
+
 HEADING_STYLE_RE = re.compile(r"^(?:heading|标题)\s*(\d+)$", re.IGNORECASE)
 HEADING_ID_RE = re.compile(r"^Heading(\d+)$", re.IGNORECASE)
 LIST_LEVEL_RE = re.compile(r"(\d+)\s*$")
@@ -32,7 +38,12 @@ LIST_LEVEL_RE = re.compile(r"(\d+)\s*$")
 
 def convert_docx_to_markdown(path: Path | str, heading_shift: int = 0) -> str:
     """Convert a DOCX file into Markdown text."""
-    document = Document(str(path))
+    docx_path = Path(path)
+    try:
+        document = Document(str(docx_path.resolve(strict=False)))
+    except (PackageNotFoundError, BadZipFile, OSError) as exc:
+        raise DocxConversionError(_read_error_message(docx_path, exc)) from exc
+
     blocks: list[MarkdownBlock] = []
 
     for paragraph in document.paragraphs:
@@ -41,6 +52,16 @@ def convert_docx_to_markdown(path: Path | str, heading_shift: int = 0) -> str:
             blocks.append(block)
 
     return _assemble_blocks(blocks)
+
+
+def _read_error_message(path: Path, exc: BaseException) -> str:
+    if not path.exists():
+        reason = "file does not exist"
+    elif path.stat().st_size == 0:
+        reason = "file is empty"
+    else:
+        reason = f"file is not a readable DOCX package ({exc})"
+    return f"Cannot read DOCX '{path}': {reason}"
 
 
 def _convert_paragraph(paragraph: Paragraph, heading_shift: int) -> MarkdownBlock | None:
